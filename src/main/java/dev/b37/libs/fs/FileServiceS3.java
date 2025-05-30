@@ -38,8 +38,13 @@ public class FileServiceS3 implements FileService {
     private final AmazonS3 s3client;
     private final TransferManager transferManager;
     private final String bucketName;
+    private final String rootPrefixForList;
 
     public FileServiceS3(String accessKey, String secretKey, String bucketName, String url, String region) throws FileServiceException {
+        this(accessKey, secretKey, bucketName, url, region, DELIMITER);
+    }
+
+    public FileServiceS3(String accessKey, String secretKey, String bucketName, String url, String region, String rootPrefixForList) throws FileServiceException {
         boolean bucketExists = false;
         try {
             AWSCredentials credentials = new BasicAWSCredentials(accessKey, secretKey);
@@ -69,6 +74,7 @@ public class FileServiceS3 implements FileService {
         } else {
             throw new FileServiceException("Not set bucketName");
         }
+        this.rootPrefixForList = rootPrefixForList;
     }
 
     @Override
@@ -147,28 +153,27 @@ public class FileServiceS3 implements FileService {
 
     @Override
     public List<FileObject> list(Path path) throws FileServiceException {
-        String prefix = path.toString().replaceFirst("^" + DELIMITER, "") + DELIMITER;
+        //временный фикс из-за проблем с minio
+        String prefix = path.toString().replaceFirst("^" + DELIMITER, rootPrefixForList);
+        if (!prefix.equalsIgnoreCase(rootPrefixForList)) {
+            prefix += DELIMITER;
+        }
         log.debug("List directory {}, source path {}", prefix, path);
         try {
             ListObjectsV2Request listObjectsRequest = new ListObjectsV2Request();
             listObjectsRequest.setBucketName(bucketName);
             listObjectsRequest.setDelimiter(DELIMITER);
-            if (!prefix.equalsIgnoreCase(DELIMITER)) {
-                listObjectsRequest.setPrefix(prefix);
-            }
+            listObjectsRequest.setPrefix(prefix);
 
             ListObjectsV2Result list;
             List<FileObject> results = new ArrayList<>();
 
             do {
                 list = s3client.listObjectsV2(listObjectsRequest);
-                list.getCommonPrefixes()
-                        .forEach(p ->
-                                {
-                                    String name = p.replaceFirst("^" + prefix, "");
-                                    results.add(new FileObject(FileObjectType.DIRECTORY, name.substring(0, name.length() - 1)));
-                                }
-                        );
+                for (String commonPrefix : list.getCommonPrefixes()) {
+                    String name = commonPrefix.replaceFirst("^" + prefix, "");
+                    results.add(new FileObject(FileObjectType.DIRECTORY, name.substring(0, name.length() - 1)));
+                }
                 List<S3ObjectSummary> summaries = list.getObjectSummaries();
                 for (S3ObjectSummary s : summaries) {
                     results.add(new FileObject(FileObjectType.FILE, s.getKey().replaceFirst("^" + prefix, "")));
