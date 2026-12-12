@@ -119,7 +119,7 @@ public class FileServiceS3 implements FileService {
         }
 
         try (InputStream content = new ByteArrayInputStream(bytes)) {
-            PutObjectRequest putObjectRequest = new PutObjectRequest(bucketName, path.toString(), content, metadata);
+            PutObjectRequest putObjectRequest = new PutObjectRequest(bucketName, toObjectKey(path), content, metadata);
             Upload upload = transferManager.upload(putObjectRequest);
             upload.waitForUploadResult();
             log.debug("File {} uploaded", path);
@@ -131,7 +131,7 @@ public class FileServiceS3 implements FileService {
     @Override
     public byte[] get(Path path) throws FileServiceException {
         log.debug("Get file {}", path);
-        GetObjectRequest getObjectRequest = new GetObjectRequest(bucketName, path.toString());
+        GetObjectRequest getObjectRequest = new GetObjectRequest(bucketName, toObjectKey(path));
         try (S3Object file = s3client.getObject(getObjectRequest)) {
             return file.getObjectContent().readAllBytes();
         } catch (Exception e) {
@@ -148,7 +148,7 @@ public class FileServiceS3 implements FileService {
         try {
             log.debug("Delete file {}", path);
             DeleteObjectsRequest deleteObjectsRequest = new DeleteObjectsRequest(bucketName)
-                    .withKeys(path.toString())
+                    .withKeys(toObjectKey(path))
                     .withQuiet(true);
             s3client.deleteObjects(deleteObjectsRequest);
         } catch (Exception e) {
@@ -163,34 +163,19 @@ public class FileServiceS3 implements FileService {
     public boolean exists(Path path) throws FileServiceException {
         try {
             log.debug("Check file/directory {} of exists", path);
-            return objectExists(path.toString()) || !list(path).isEmpty();
+            String key = path.toString();
+            String normalizedKey = toObjectKey(path);
+            return objectExists(key)
+                    || (!normalizedKey.equals(key) && objectExists(normalizedKey))
+                    || !list(path).isEmpty();
         } catch (Exception e) {
             throw new FileServiceException(String.format("Error checking file/directory %s, bucket %s", path, bucketName), e);
         }
     }
 
-    /**
-     * Некоторые S3-совместимые хранилища отвечают 403 вместо 404 на HEAD несуществующего объекта
-     * (в частности, для ключей с ведущим слешем). В отличие от doesObjectExist(), который считает
-     * отсутствующим только 404, здесь 403 тоже трактуем как "объекта нет": существование директории
-     * далее проверяется через list().
-     */
-    private boolean objectExists(String key) {
-        try {
-            s3client.getObjectMetadata(bucketName, key);
-            return true;
-        } catch (AmazonS3Exception e) {
-            if (e.getStatusCode() == 403 || e.getStatusCode() == 404) {
-                return false;
-            }
-            throw e;
-        }
-    }
-
     @Override
     public List<FileObject> list(Path path) throws FileServiceException {
-        //временный фикс из-за проблем с minio
-        String prefix = path.toString().replaceFirst("^" + DELIMITER, rootPrefixForList);
+        String prefix = toObjectKey(path);
         if (!prefix.equalsIgnoreCase(rootPrefixForList)) {
             prefix += DELIMITER;
         }
@@ -221,6 +206,28 @@ public class FileServiceS3 implements FileService {
             return results;
         } catch (Exception e) {
             throw new FileServiceException(String.format("Error listing %s, bucket %s", path, bucketName), e);
+        }
+    }
+
+    private String toObjectKey(Path path) {
+        return path.toString().replaceFirst("^" + DELIMITER, rootPrefixForList);
+    }
+
+    /**
+     * Некоторые S3-совместимые хранилища отвечают 403 вместо 404 на HEAD несуществующего объекта
+     * (в частности, для ключей с ведущим слешем). В отличие от doesObjectExist(), который считает
+     * отсутствующим только 404, здесь 403 тоже трактуем как "объекта нет": существование директории
+     * далее проверяется через list().
+     */
+    private boolean objectExists(String key) {
+        try {
+            s3client.getObjectMetadata(bucketName, key);
+            return true;
+        } catch (AmazonS3Exception e) {
+            if (e.getStatusCode() == 403 || e.getStatusCode() == 404) {
+                return false;
+            }
+            throw e;
         }
     }
 }
