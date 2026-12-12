@@ -163,9 +163,27 @@ public class FileServiceS3 implements FileService {
     public boolean exists(Path path) throws FileServiceException {
         try {
             log.debug("Check file/directory {} of exists", path);
-            return s3client.doesObjectExist(bucketName, path.toString()) || !list(path).isEmpty();
+            return objectExists(path.toString()) || !list(path).isEmpty();
         } catch (Exception e) {
             throw new FileServiceException(String.format("Error checking file/directory %s, bucket %s", path, bucketName), e);
+        }
+    }
+
+    /**
+     * Некоторые S3-совместимые хранилища отвечают 403 вместо 404 на HEAD несуществующего объекта
+     * (в частности, для ключей с ведущим слешем). В отличие от doesObjectExist(), который считает
+     * отсутствующим только 404, здесь 403 тоже трактуем как "объекта нет": существование директории
+     * далее проверяется через list().
+     */
+    private boolean objectExists(String key) {
+        try {
+            s3client.getObjectMetadata(bucketName, key);
+            return true;
+        } catch (AmazonS3Exception e) {
+            if (e.getStatusCode() == 403 || e.getStatusCode() == 404) {
+                return false;
+            }
+            throw e;
         }
     }
 
