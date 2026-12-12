@@ -5,8 +5,10 @@ import com.amazonaws.auth.AWSStaticCredentialsProvider;
 import com.amazonaws.auth.BasicAWSCredentials;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.AmazonS3ClientBuilder;
+import com.amazonaws.services.s3.model.AmazonS3Exception;
 import com.amazonaws.services.s3.model.DeleteObjectsRequest;
 import com.amazonaws.services.s3.model.GetObjectRequest;
+import com.amazonaws.services.s3.model.HeadBucketRequest;
 import com.amazonaws.services.s3.model.ListObjectsV2Request;
 import com.amazonaws.services.s3.model.ListObjectsV2Result;
 import com.amazonaws.services.s3.model.ObjectMetadata;
@@ -17,7 +19,6 @@ import com.amazonaws.services.s3.transfer.TransferManager;
 import com.amazonaws.services.s3.transfer.TransferManagerBuilder;
 import com.amazonaws.services.s3.transfer.Upload;
 import com.amazonaws.util.StringUtils;
-import org.apache.http.entity.ContentType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,7 +62,7 @@ public class FileServiceS3 implements FileService {
                     .withMultipartUploadThreshold(50 * MB)
                     .withExecutorFactory(() -> Executors.newFixedThreadPool(20))
                     .build();
-            bucketExists = s3client.doesBucketExistV2(bucketName);
+            bucketExists = doesBucketExist(bucketName);
             log.debug("S3 client initialization successfully");
         } catch (Exception e) {
             throw new FileServiceException("Error initialization S3 client", e);
@@ -75,6 +76,23 @@ public class FileServiceS3 implements FileService {
             throw new FileServiceException("Not set bucketName");
         }
         this.rootPrefixForList = rootPrefixForList;
+    }
+
+    private boolean doesBucketExist(String bucketName) {
+        try {
+            s3client.headBucket(new HeadBucketRequest(bucketName));
+            return true;
+        } catch (AmazonS3Exception e) {
+            if (e.getStatusCode() == 403) {
+                // Бакет существует, но нет прав на его описание — считаем, что он есть.
+                // Дальнейшие операции вернут осмысленную ошибку доступа при необходимости.
+                return true;
+            }
+            if (e.getStatusCode() == 404) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     @Override
