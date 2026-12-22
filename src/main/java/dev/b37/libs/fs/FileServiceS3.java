@@ -210,7 +210,7 @@ public class FileServiceS3 implements FileService {
     }
 
     private String toObjectKey(Path path) {
-        return path.toString().replaceFirst("^" + DELIMITER, rootPrefixForList);
+        return path.normalize().toString().replaceFirst("^" + DELIMITER, rootPrefixForList);
     }
 
     /**
