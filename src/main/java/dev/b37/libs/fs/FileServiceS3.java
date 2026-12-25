@@ -42,7 +42,7 @@ public class FileServiceS3 implements FileService {
     private final String rootPrefixForList;
 
     public FileServiceS3(String accessKey, String secretKey, String bucketName, String url, String region) throws FileServiceException {
-        this(accessKey, secretKey, bucketName, url, region, DELIMITER);
+        this(accessKey, secretKey, bucketName, url, region, "");
     }
 
     public FileServiceS3(String accessKey, String secretKey, String bucketName, String url, String region, String rootPrefixForList) throws FileServiceException {
